@@ -132,6 +132,18 @@
 
     // Kata untuk minigame kerja
     kataKerja: ['laporan', 'deadline', 'revisi', 'invoice', 'rapat', 'email', 'klien', 'desain', 'target',
-                'lembur', 'proposal', 'presentasi', 'jadwal', 'berkas', 'catatan', 'tagihan', 'kopi', 'data']
+                'lembur', 'proposal', 'presentasi', 'jadwal', 'berkas', 'catatan', 'tagihan', 'kopi', 'data'],
+
+    // Balasan cepat chat harian di Panel HP
+    balasanChat: {
+      1: 'Sudah makan barusan Bu, ini masih ngerjain tugas.',
+      2: 'Belum tau kapan pulang Bu, lagi nabung dulu.',
+      3: 'Iya Bu, Ibu juga jangan terlalu capek ya.',
+      4: 'Sebentar lagi ya Bu, nanti aku telepon.',
+      5: 'Jangan lupa minum obatnya ya Bu.',
+      6: 'Iya Pak RT, nanti saya hubungi Ibu.',
+      7: 'Bu, Raka telepon sekarang...'
+    },
+    tundaChat: 'Nanti aja deh, tanggung lagi nanggung kerjaan.'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

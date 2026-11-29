@@ -22,11 +22,11 @@
 
     // Efek dasar tiap aksi harian
     actions: {
-      kerja:     { label: 'Kerja',       icon: '💼', slots: 1, uang: 60,  energi: -15, mood: -5, minigame: true },
-      freelance: { label: 'Freelance',   icon: '💻', slots: 2, uang: 140, energi: -25, mood: -10 },
-      nongkrong: { label: 'Nongkrong',   icon: '☕', slots: 1, uang: -30, energi: -5,  mood: 15, lowonganChance: 0.35, lowonganBonus: 30 },
-      istirahat: { label: 'Istirahat',   icon: '🛏️', slots: 1, energi: 30, mood: 5 },
-      telepon:   { label: 'Telepon Ibu', icon: '📞', slots: 1, ikatan: 15, mood: 5, kesehatanIbu: 2 }
+      kerja:     { label: 'Kerja',       icon: '💼', iconSrc: 'assets/art/icons/kerja.svg',     slots: 1, uang: 60,  energi: -15, mood: -5, minigame: true },
+      freelance: { label: 'Freelance',   icon: '💻', iconSrc: 'assets/art/icons/freelance.svg', slots: 2, uang: 140, energi: -25, mood: -10 },
+      nongkrong: { label: 'Nongkrong',   icon: '☕', iconSrc: 'assets/art/icons/nongkrong.svg', slots: 1, uang: -30, energi: -5,  mood: 15, lowonganChance: 0.35, lowonganBonus: 30 },
+      istirahat: { label: 'Istirahat',   icon: '🛏️', iconSrc: 'assets/art/icons/istirahat.svg', slots: 1, energi: 30, mood: 5 },
+      telepon:   { label: 'Telepon Ibu', icon: '📞', iconSrc: 'assets/art/icons/telepon.svg',   slots: 1, ikatan: 15, mood: 5, kesehatanIbu: 2 }
     },
 
     // Event telepon masuk
@@ -36,11 +36,17 @@
       freelancePenalty: 0.7 // uang freelance x0.7 kalau telepon diangkat
     },
 
+    // Balas atau tunda chat harian (gratis slot waktu, tidak membuka info kesehatan)
+    chat: {
+      balas: { ikatan: 4, mood: 2 },
+      tunda: { ikatan: -2 }
+    },
+
     // Pergantian hari
     daily: { kesehatanIbu: -5, tanpaKontakIkatan: -3, tanpaKontakKesehatan: -3, tidurEnergi: 15 },
 
-    // Minigame kerja (ketik kata)
-    minigame: { durasi: 12, bonusPerKata: 12, bonusMaks: 60, callAt: 4 },
+    // Minigame kerja (ketik kata, klik target, susun berkas)
+    minigame: { durasi: 12, bonusPerKata: 12, bonusMaks: 60, callAt: 4, modes: ['type', 'target', 'sort'] },
 
     // Opsi "pulang lebih cepat" muncul mulai hari ini kalau info kondisi ibu cukup
     pulangCepat: { mulaiHari: 4, minInfo: 3 },

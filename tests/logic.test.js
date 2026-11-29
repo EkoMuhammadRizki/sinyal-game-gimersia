@@ -146,3 +146,23 @@ test('Selalu ada tiket yang bisa dibeli (numpang gratis)', () => {
   const s = L.newState(); s.uang = 0; s.chapter = 'bab2';
   assert.ok(L.berangkat(s, 'numpang', []).ok);
 });
+
+test('Balas chat menaikkan ikatan tanpa membuka info kondisi ibu', () => {
+  const s = L.newState();
+  const ikatanAwal = s.ikatan;
+  const r = L.replyChat(s, true);
+  assert.ok(r.ok && r.balas);
+  assert.ok(s.ikatan > ikatanAwal);
+  assert.strictEqual(s.infoIbu, 0);
+  assert.strictEqual(s.kontakHariIni, true);
+  assert.strictEqual(L.replyChat(s, false).ok, false);
+});
+
+test('Tunda chat ("nanti aja") menurunkan ikatan', () => {
+  const s = L.newState();
+  const ikatanAwal = s.ikatan;
+  const r = L.replyChat(s, false);
+  assert.ok(r.ok && !r.balas);
+  assert.ok(s.ikatan < ikatanAwal);
+  assert.strictEqual(s.kontakHariIni, false);
+});

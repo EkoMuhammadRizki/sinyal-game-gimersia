@@ -23,6 +23,7 @@
       kontakHariIni: false,
       lowonganBonus: 0,
       callsHandled: {},      // { hari: true }
+      chatHandled: {},       // { hari: 'balas' | 'tunda' }
       tawaranDitolak: {},    // { hari: true }
       pulangCepat: false,
       hariPulang: null,
@@ -184,6 +185,26 @@
     return res;
   }
 
+  /** Balas atau tunda pesan chat hari ini tanpa memakan slot waktu. */
+  function replyChat(s, balas, customText) {
+    if (s.chapter !== 'bab1') return { ok: false, alasan: 'Bukan waktunya.' };
+    var day = D.days[s.day];
+    if (!day || !day.notif) return { ok: false, alasan: 'Tidak ada pesan hari ini.' };
+    if (s.chatHandled && s.chatHandled[s.day]) return { ok: false, alasan: 'Pesan hari ini sudah ditanggapi.' };
+    s.chatHandled = s.chatHandled || {};
+    var deltas = {};
+    s.chatHandled[s.day] = balas ? 'balas' : 'tunda';
+    if (balas) {
+      change(s, 'ikatan', C.chat.balas.ikatan, deltas);
+      change(s, 'mood', C.chat.balas.mood, deltas);
+      s.kontakHariIni = true;
+      var msg = (customText && String(customText).trim()) || D.balasanChat[s.day] || 'Sebentar lagi ya, Bu.';
+      return { ok: true, balas: true, deltas: deltas, balasan: msg };
+    }
+    change(s, 'ikatan', C.chat.tunda.ikatan, deltas);
+    return { ok: true, balas: false, deltas: deltas, balasan: D.tundaChat };
+  }
+
   /** Majukan slot waktu. Mengembalikan { dayEnded, chapterEnded }. */
   function advance(s, id) {
     if (s.chapter !== 'bab1') return { dayEnded: false, chapterEnded: true };
@@ -302,7 +323,7 @@
 
   S.logic = {
     newState: newState, tier: tier, isLow: isLow, canDo: canDo, callDuring: callDuring,
-    resolveCall: resolveCall, applyAction: applyAction, advance: advance, endDay: endDay,
+    resolveCall: resolveCall, applyAction: applyAction, replyChat: replyChat, advance: advance, endDay: endDay,
     offerPulangCepat: offerPulangCepat, pilihPulangCepat: pilihPulangCepat,
     totalBab2: totalBab2, berangkat: berangkat, pilihPerjalanan: pilihPerjalanan,
     kondisiPerjalanan: kondisiPerjalanan, computeEnding: computeEnding, finish: finish,
