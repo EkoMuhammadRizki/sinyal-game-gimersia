@@ -26,20 +26,20 @@
       freelance: { label: 'Freelance',   icon: '💻', iconSrc: 'assets/art/icons/freelance.svg', slots: 2, uang: 140, energi: -25, mood: -10 },
       nongkrong: { label: 'Nongkrong',   icon: '☕', iconSrc: 'assets/art/icons/nongkrong.svg', slots: 1, uang: -30, energi: -5,  mood: 15, lowonganChance: 0.35, lowonganBonus: 30 },
       istirahat: { label: 'Istirahat',   icon: '🛏️', iconSrc: 'assets/art/icons/istirahat.svg', slots: 1, energi: 30, mood: 5 },
-      telepon:   { label: 'Telepon Ibu', icon: '📞', iconSrc: 'assets/art/icons/telepon.svg',   slots: 1, ikatan: 15, mood: 5, kesehatanIbu: 2 }
+      telepon:   { label: 'Ponsel',      icon: '📱', iconSrc: 'assets/art/icons/telepon.svg',   slots: 1, ikatan: 15, mood: 5, kesehatanIbu: 2 }
     },
 
     // Event telepon masuk
     call: {
-      angkat:  { ikatan: 10, kesehatanIbu: 2 },
-      abaikan: { ikatan: -8, kesehatanIbu: -4 },
+      angkat:  { ikatan: 10, kesehatanIbu: 2, mood: 3 },
+      abaikan: { ikatan: -8, kesehatanIbu: -4, mood: -4 },
       freelancePenalty: 0.7 // uang freelance x0.7 kalau telepon diangkat
     },
 
     // Balas atau tunda chat harian (gratis slot waktu, tidak membuka info kesehatan)
     chat: {
-      balas: { ikatan: 4, mood: 2 },
-      tunda: { ikatan: -2 }
+      balas: { ikatan: 4, mood: 2, kesehatanIbu: 1 },
+      tunda: { ikatan: -2, mood: -2 }
     },
 
     // Pergantian hari
