@@ -24,6 +24,7 @@
       lowonganBonus: 0,
       callsHandled: {},      // { hari: true }
       chatHandled: {},       // { hari: 'balas' | 'tunda' }
+      chatHistory: [],       // riwayat pesan di messenger HP lintas hari
       tawaranDitolak: {},    // { hari: true }
       pulangCepat: false,
       hariPulang: null,
@@ -87,7 +88,18 @@
   function dialogIbu(s) {
     var t = tier(s);
     var d = D.teleponIbu[s.day] || D.teleponIbu[7];
-    return { teks: d[t], petunjuk: D.petunjuk[t], tier: t };
+    var subDay = (D.subtitlesTelepon && (D.subtitlesTelepon[s.day] || D.subtitlesTelepon[7])) || null;
+    var lines = (subDay && subDay[t]) ? subDay[t].slice() : [{ speaker: 'Narasi', text: d[t] }];
+    lines.push({ speaker: 'Petunjuk', text: D.petunjuk[t] });
+    return { teks: d[t], petunjuk: D.petunjuk[t], tier: t, subtitles: lines };
+  }
+
+  /** Ambil daftar subtitle untuk telepon aktif (Ibu atau Pak RT). */
+  function callSubtitles(s, from) {
+    if (from === 'pakrt') {
+      return (D.subtitlesPakRT || [{ speaker: 'Pak RT', text: D.pakRT.angkat }]).slice();
+    }
+    return dialogIbu(s).subtitles;
   }
 
   /** Selesaikan telepon masuk. answered = true/false. */
@@ -99,6 +111,7 @@
       s.kabarDiterima = true;
       s.chapter = 'bab2';
       out.teks = answered ? D.pakRT.angkat : D.pakRT.abaikan;
+      out.subtitles = answered ? callSubtitles(s, 'pakrt') : [];
       if (!answered) { change(s, 'ikatan', -5, deltas); s.panggilanTakTerjawab++; }
       else s.panggilanTerjawab++;
       return out;
@@ -106,6 +119,7 @@
     var e = answered ? C.call.angkat : C.call.abaikan;
     change(s, 'ikatan', e.ikatan, deltas);
     change(s, 'kesehatanIbu', e.kesehatanIbu, deltas);
+    if (e.mood) change(s, 'mood', e.mood, deltas);
     if (answered) {
       s.panggilanTerjawab++;
       s.infoIbu++;
@@ -113,9 +127,11 @@
       var dlg = dialogIbu(s);
       out.teks = dlg.teks;
       out.petunjuk = dlg.petunjuk;
+      out.subtitles = dlg.subtitles;
     } else {
       s.panggilanTakTerjawab++;
       out.teks = '1 panggilan tak terjawab dari Ibu.';
+      out.subtitles = [];
     }
     return out;
   }
@@ -197,11 +213,13 @@
     if (balas) {
       change(s, 'ikatan', C.chat.balas.ikatan, deltas);
       change(s, 'mood', C.chat.balas.mood, deltas);
+      if (C.chat.balas.kesehatanIbu) change(s, 'kesehatanIbu', C.chat.balas.kesehatanIbu, deltas);
       s.kontakHariIni = true;
       var msg = (customText && String(customText).trim()) || D.balasanChat[s.day] || 'Sebentar lagi ya, Bu.';
       return { ok: true, balas: true, deltas: deltas, balasan: msg };
     }
     change(s, 'ikatan', C.chat.tunda.ikatan, deltas);
+    if (C.chat.tunda.mood) change(s, 'mood', C.chat.tunda.mood, deltas);
     return { ok: true, balas: false, deltas: deltas, balasan: D.tundaChat };
   }
 
@@ -327,6 +345,6 @@
     offerPulangCepat: offerPulangCepat, pilihPulangCepat: pilihPulangCepat,
     totalBab2: totalBab2, berangkat: berangkat, pilihPerjalanan: pilihPerjalanan,
     kondisiPerjalanan: kondisiPerjalanan, computeEnding: computeEnding, finish: finish,
-    dialogIbu: dialogIbu, slotsLeft: slotsLeft
+    dialogIbu: dialogIbu, callSubtitles: callSubtitles, slotsLeft: slotsLeft
   };
 })(typeof window !== 'undefined' ? window : globalThis);
