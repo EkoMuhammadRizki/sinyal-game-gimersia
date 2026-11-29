@@ -44,6 +44,135 @@
       7: { sehat: 'Ibu hanya ingin dengar suara Raka.', lemah: 'Ibu terbatuk lama.', kritis: 'Hanya terdengar napas.' }
     },
 
+    // Baris subtitle bertahap saat telepon berlangsung. [hari][tier]
+    subtitlesTelepon: {
+      1: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Halo Nak... lagi sibuk ya? Maaf ibu ganggu sebentar."' },
+          { speaker: 'Ibu', text: '"Tadi ayam tetangga masuk dapur lagi, ibu sampai lari-lari ngejar."' },
+          { speaker: 'Narasi', text: 'Ibu tertawa lama di seberang. Suaranya masih terdengar hangat.' }
+        ],
+        lemah: [
+          { speaker: 'Ibu', text: '"Halo Nak... sudah makan belum?"' },
+          { speaker: 'Ibu', text: '"Ibu baik-baik saja kok, cuma agak lelah sedikit hari ini."' },
+          { speaker: 'Narasi', text: 'Suara ibu terdengar lebih pelan dari biasanya.' }
+        ],
+        kritis: [
+          { speaker: 'Ibu', text: '"Halo... Raka..."' },
+          { speaker: 'Narasi', text: 'Di seberang, ibu lebih banyak diam dan menarik napas pelan.' },
+          { speaker: 'Ibu', text: '"Jaga diri ya, Nak..."' }
+        ]
+      },
+      2: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Nak, skripsimu lancar? Kapan wisudanya?"' },
+          { speaker: 'Raka', text: '"Sebentar lagi Bu, tinggal revisi sedikit lagi."' },
+          { speaker: 'Ibu', text: '"Syukurlah. Nanti kalau pulang, ibu masakin opor kesukaanmu."' }
+        ],
+        lemah: [
+          { speaker: 'Ibu', text: '"Kapan kamu bisa pulang, Nak? Rumah sepi sekali."' },
+          { speaker: 'Raka', text: '"Nanti ya Bu, Raka masih kumpulin uang tiket dulu."' },
+          { speaker: 'Narasi', text: 'Ibu terdiam sejenak sebelum menghela napas kecil.' }
+        ],
+        kritis: [
+          { speaker: 'Ibu', text: '"Raka... kamu di mana?"' },
+          { speaker: 'Ibu', text: '"Pulang ya, Nak..."' },
+          { speaker: 'Narasi', text: 'Suaranya lirih, hampir tenggelam oleh derau sinyal.' }
+        ]
+      },
+      3: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Habis dari pasar tadi pagi, badan ibu agak pegal sedikit."' },
+          { speaker: 'Raka', text: '"Ibu jangan angkat belanjaan berat-berat dong."' },
+          { speaker: 'Ibu', text: '"Iya, iya... anak ibu sudah besar sekarang, cerewetnya sama kayak dulu."' }
+        ],
+        lemah: [
+          { speaker: 'Ibu', text: '"Halo Nak... *uhuk*... maaf, ibu cuma masuk angin."' },
+          { speaker: 'Raka', text: '"Ibu batuk? Sudah periksa belum, Bu?"' },
+          { speaker: 'Ibu', text: '"Nggak usah, minum air hangat juga sembuh. Kamu fokus kerja aja."' }
+        ],
+        kritis: [
+          { speaker: 'Narasi', text: 'Begitu tersambung, yang pertama terdengar adalah napas ibu yang berat.' },
+          { speaker: 'Ibu', text: '"Ibu... cuma capek sedikit, Nak..."' },
+          { speaker: 'Narasi', text: 'Telepon terputus pelan sebelum Raka sempat bertanya lagi.' }
+        ]
+      },
+      4: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Kamu masih ingat lagu yang dulu ibu nyanyikan sebelum kamu tidur?"' },
+          { speaker: 'Narasi', text: 'Ibu bersenandung pelan dari seberang telepon.' },
+          { speaker: 'Raka', text: '"Masih ingat, Bu... Raka kangen rumah."' }
+        ],
+        lemah: [
+          { speaker: 'Ibu', text: '"*Uhuk, uhuk*... maaf Nak, batuk ibu belum reda."' },
+          { speaker: 'Raka', text: '"Bu, ke dokter aja ya? Nanti Raka kirim uangnya."' },
+          { speaker: 'Ibu', text: '"Nggak usah repot-repot, Nak. Uangmu disimpan buat keperluan di kota saja."' }
+        ],
+        kritis: [
+          { speaker: 'Ibu', text: '"Jangan ke dokter... ibu tidak apa-apa..."' },
+          { speaker: 'Narasi', text: 'Suara ibu hampir tak terdengar. Ada jeda panjang di setiap kata.' },
+          { speaker: 'Narasi', text: 'Raka mulai merasa ada sesuatu yang benar-benar tidak beres.' }
+        ]
+      },
+      5: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Tadi ibu sudah bikin wedang jahe hangat, badan rasanya lebih enak."' },
+          { speaker: 'Raka', text: '"Syukurlah Bu. Jangan lupa istirahat yang cukup ya."' },
+          { speaker: 'Ibu', text: '"Iya Nak, kamu juga jangan begadang terus."' }
+        ],
+        lemah: [
+          { speaker: 'Narasi', text: 'Batuk ibu terdengar makin sering di sela-sela kalimatnya.' },
+          { speaker: 'Raka', text: '"Bu, tolong ke puskesmas besok ya?"' },
+          { speaker: 'Ibu', text: '"Ibu takut merepotkan tetangga, Nak... nanti juga baikan sendiri."' }
+        ],
+        kritis: [
+          { speaker: 'Ibu', text: '"Nak... ibu tidak kuat bicara lama-lama..."' },
+          { speaker: 'Ibu', text: '"Ibu tidur dulu ya, Nak..."' },
+          { speaker: 'Narasi', text: 'Suara gagang telepon jatuh pelan ke kasur sebelum sambungan terputus.' }
+        ]
+      },
+      6: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Kamu nggak usah khawatir ya, Nak. Ibu di sini dijenguk tetangga kok."' },
+          { speaker: 'Raka', text: '"Sebentar lagi Raka usahakan pulang ya, Bu."' },
+          { speaker: 'Ibu', text: '"Ibu selalu tunggu di rumah."' }
+        ],
+        lemah: [
+          { speaker: 'Ibu', text: '"Raka... kamu kapan pulang, Nak?"' },
+          { speaker: 'Narasi', text: 'Suara ibu terdengar sangat lelah, seolah menahan sesuatu.' },
+          { speaker: 'Ibu', text: '"Ibu cuma ingin lihat kamu sebentar saja..."' }
+        ],
+        kritis: [
+          { speaker: 'Pak RT', text: '"Halo Raka, ini Pak RT. Ibumu sedang tidur, demamnya tinggi sekali."' },
+          { speaker: 'Pak RT', text: '"Dari kemarin beliau menolak dibawa ke rumah sakit, nunggu kamu."' },
+          { speaker: 'Narasi', text: 'Jantung Raka berdegup kencang mendengar suara Pak RT.' }
+        ]
+      },
+      7: {
+        sehat: [
+          { speaker: 'Ibu', text: '"Ibu cuma ingin dengar suara kamu hari ini, Nak."' },
+          { speaker: 'Raka', text: '"Bu, Raka dengar. Ibu baik-baik saja kan?"' },
+          { speaker: 'Narasi', text: 'Hening sejenak, lalu terdengar senyum tipis dari suaranya.' }
+        ],
+        lemah: [
+          { speaker: 'Narasi', text: 'Ibu terbatuk lama di awal panggilan.' },
+          { speaker: 'Ibu', text: '"Maaf ya Nak... ibu bikin kamu khawatir..."' },
+          { speaker: 'Narasi', text: 'Sambungan terasa begitu berat.' }
+        ],
+        kritis: [
+          { speaker: 'Narasi', text: 'Hanya terdengar embusan napas yang tersengal di seberang.' },
+          { speaker: 'Raka', text: '"Bu?! Halo, Bu?!"' },
+          { speaker: 'Narasi', text: 'Tidak ada jawaban lagi sebelum panggilan berakhir.' }
+        ]
+      }
+    },
+
+    subtitlesPakRT: [
+      { speaker: 'Pak RT', text: '"Halo Raka? Ini Pak RT dari kampung."' },
+      { speaker: 'Pak RT', text: '"Ibumu sakit parah, Nak. Dari kemarin tidak mau dibawa ke rumah sakit."' },
+      { speaker: 'Pak RT', text: '"Kamu pulang ya, Nak. Sekarang juga."' }
+    ],
+
     // Petunjuk kondisi ibu yang didapat lewat telepon (pemain tidak melihat angka)
     petunjuk: {
       sehat: 'Kondisi ibu: terdengar sehat.',
@@ -105,6 +234,25 @@
       'Garis di monitor menjadi datar.'
     ],
 
+    // Transisi khusus menjelang masing-masing ending agar alur cerita nyambung
+    kepergianPerEnding: {
+      1: [
+        'Di perjalanan menuju RS kota, genggaman ibu melemah.',
+        'Raka memanggil namanya berkali-kali, tapi tak ada lagi jawaban.',
+        'Garis di monitor menjadi datar.'
+      ],
+      2: [
+        'Raka sempat tiba di ruang rawat dan menggenggam tangan ibu.',
+        'Ia berbisik lirih meminta maaf. Ibu tersenyum tipis sebelum memejamkan mata.',
+        'Perlahan, garis di monitor melambat lalu menjadi datar.'
+      ],
+      3: [
+        'Karena pulang lebih cepat, Raka masih punya waktu menemani ibu di rumah.',
+        'Mereka bercerita panjang tentang kenangan lama, sambil tertawa kecil di teras pagi.',
+        'Beberapa hari kemudian, ibu berpulang dengan tenang di samping Raka.'
+      ]
+    },
+
     endings: {
       1: { judul: 'Terlalu Terlambat', warna: 'night',
            teks: [
@@ -134,15 +282,15 @@
     kataKerja: ['laporan', 'deadline', 'revisi', 'invoice', 'rapat', 'email', 'klien', 'desain', 'target',
                 'lembur', 'proposal', 'presentasi', 'jadwal', 'berkas', 'catatan', 'tagihan', 'kopi', 'data'],
 
-    // Balasan cepat chat harian di Panel HP
+    // Balasan cepat chat harian di Panel HP (otomatis terkirim saat klik BALAS)
     balasanChat: {
-      1: 'Sudah makan barusan Bu, ini masih ngerjain tugas.',
-      2: 'Belum tau kapan pulang Bu, lagi nabung dulu.',
-      3: 'Iya Bu, Ibu juga jangan terlalu capek ya.',
-      4: 'Sebentar lagi ya Bu, nanti aku telepon.',
-      5: 'Jangan lupa minum obatnya ya Bu.',
-      6: 'Iya Pak RT, nanti saya hubungi Ibu.',
-      7: 'Bu, Raka telepon sekarang...'
+      1: 'Sudah makan barusan Bu, Ibu juga jangan sampai telat makan ya.',
+      2: 'Belum pasti tanggalnya Bu, Raka lagi nabung biar bisa cepat pulang.',
+      3: 'Iya Bu, Raka sehat kok. Ibu istirahat ya, jangan terlalu capek.',
+      4: 'Iya Bu, nanti kalau kerjaan kelar Raka langsung telepon Ibu ya.',
+      5: 'Jangan lupa minum obat dan istirahat ya Bu, jangan dipaksain.',
+      6: 'Terima kasih infonya Pak RT, sebentar lagi saya hubungi Ibu.',
+      7: 'Bu, Raka telepon sekarang ya... Ibu tunggu sebentar.'
     },
     tundaChat: 'Nanti aja deh, tanggung lagi nanggung kerjaan.'
   };

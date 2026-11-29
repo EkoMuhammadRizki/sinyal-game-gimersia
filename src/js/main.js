@@ -4,7 +4,7 @@
  * Parameter URL:
  *   ?debug=1          tampilkan stat tersembunyi (kesehatan ibu, info, skor Bab 3)
  *   ?scene=<nama>     lompat ke layar tertentu untuk screenshot:
- *                     title, day, call, minigame, bab2, bab3, ending1, ending2, ending3
+ *                     title, day, call, activecall, minigame, bab2, bab3, ending1, ending2, ending3
  *   ?mg=<mode>        paksa mode minigame: type, target, sort
  */
 (function (root) {
@@ -21,7 +21,16 @@
   var params = new URLSearchParams(root.location.search);
   var DEBUG = params.get('debug') === '1';
 
-  var G = { s: null, missed: [], heartbeat: null };
+  var G = {
+    s: null,
+    missed: [],
+    heartbeat: null,
+    phone: null,         // null | { mode: 'chat' | 'incoming' | 'active', ... }
+    notifPlayed: {},     // { day: true }
+    callTimer: null,
+    subTimer: null,
+    phoneCloseTimer: null
+  };
 
   // ---------- util ----------
   function esc(t) {
@@ -30,11 +39,28 @@
     });
   }
   function rp(n) { return 'Rp' + Math.round(n) + 'rb'; }
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function formatDuration(sec) { return pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60); }
+  function slotClock(slot) { return slot === 1 ? '08:15' : slot === 2 ? '14:30' : '21:10'; }
+
+  function clearPhoneTimers() {
+    if (G.callTimer) { clearInterval(G.callTimer); G.callTimer = null; }
+    if (G.subTimer) { clearTimeout(G.subTimer); G.subTimer = null; }
+    if (G.phoneCloseTimer) { clearTimeout(G.phoneCloseTimer); G.phoneCloseTimer = null; }
+  }
+
   function updateBackdrop(mode) {
     if (!bgLayer || !S.art) return;
     bgLayer.innerHTML = S.art.backdrop(G.s, mode);
   }
-  function set(html, mode) { stopHeartbeat(); updateBackdrop(mode); screen.innerHTML = html; screen.scrollTop = 0; updateDebug(); }
+  function set(html, mode) {
+    stopHeartbeat();
+    clearPhoneTimers();
+    updateBackdrop(mode);
+    screen.innerHTML = html;
+    screen.scrollTop = 0;
+    updateDebug();
+  }
   function on(sel, fn) {
     var els = screen.querySelectorAll(sel);
     for (var i = 0; i < els.length; i++) els[i].addEventListener('click', fn);
@@ -51,7 +77,7 @@
     toastEl.textContent = msg;
     toastEl.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.add('hidden'); }, 2200);
+    toastTimer = setTimeout(function () { toastEl.classList.add('hidden'); }, 2400);
   }
   function storeGet(k) { try { return JSON.parse(root.localStorage.getItem(k)); } catch (e) { return null; } }
   function storeSet(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* abaikan */ } }
@@ -85,9 +111,14 @@
     return 'Foto tampak redup';
   }
 
+  function callerName(call) { return call && call.from === 'pakrt' ? 'Pak RT' : 'Ibu'; }
+
   // ---------- Judul & prolog ----------
   function showTitle() {
     G.s = null;
+    G.phone = null;
+    G.notifPlayed = {};
+    S.audio.stopRing();
     closeOverlay();
     set(
       '<section class="title-screen">' +
@@ -108,13 +139,16 @@
         '</div>' +
       '</section>'
     );
-    on('#bStart', function () { S.audio.click(); startGame(); });
+    on('#bStart', function () { S.audio.click(); S.audio.startBgm(); startGame(); });
     on('#bGallery', function () { S.audio.click(); showGallery(); });
   }
 
   function startGame() {
     G.s = L.newState();
     G.missed = [];
+    G.phone = null;
+    G.notifPlayed = {};
+    S.audio.startBgm();
     showPrologue(0);
   }
 
@@ -131,10 +165,332 @@
     on('#bNext', function () { S.audio.click(); if (last) showDay(); else showPrologue(i + 1); });
   }
 
-  // ---------- Bab 1: layar harian (Hybrid Kamar + Panel HP) ----------
-  function showDay() {
+  function ensureDailyChatLog(s, day, tier) {
+    if (!s || !day || !day.notif) return;
+    s.chatHistory = s.chatHistory || [];
+    var exists = s.chatHistory.some(function (item) {
+      return item.day === s.day && item.type === 'in';
+    });
+    if (!exists) {
+      s.chatHistory.push({
+        day: s.day,
+        slotName: C.slotNames[s.slot - 1],
+        type: 'in',
+        from: day.notif.from,
+        text: day.notif.teks[tier],
+        time: slotClock(s.slot)
+      });
+    }
+  }
+
+  function pushMissedToHistory(s, fromName) {
+    if (!s) return;
+    s.chatHistory = s.chatHistory || [];
+    s.chatHistory.push({
+      day: s.day,
+      type: 'missed',
+      text: 'Panggilan tak terjawab dari ' + fromName
+    });
+  }
+
+  // ---------- Render Smartphone Frame (Messenger / Incoming Call / Active Call) ----------
+  function renderSmartphone(s, day, tier) {
+    var p = G.phone;
+    if (!p) return '';
+    var clock = slotClock(s.slot);
+    var inner = '';
+    var panelCls = 'phone-panel' + (p.mode === 'incoming' ? ' ringing' : '');
+
+    if (p.mode === 'chat') {
+      ensureDailyChatLog(s, day, tier);
+      var sender = (day.notif && day.notif.from) || 'Ibu';
+      var senderKey = sender === 'Pak RT' ? 'pakrt' : 'ibu';
+      var avatar = S.art ? S.art.callerPortrait(senderKey, tier) : esc(sender.charAt(0));
+      var chatStatus = s.chatHandled && s.chatHandled[s.day];
+      var canReplyChat = !!(day.notif && !chatStatus);
+      var canCallIbu = L.canDo(s, 'telepon').ok;
+
+      var history = s.chatHistory || [];
+      var lastDay = 0;
+      var threadHtml = history.map(function (item) {
+        var sep = '';
+        if (item.day !== lastDay) {
+          lastDay = item.day;
+          sep = '<div class="sp-date-pill">Hari ' + item.day + (item.slotName ? ' · ' + item.slotName : '') + '</div>';
+        }
+        if (item.type === 'in') {
+          return sep + '<div class="sp-msg sp-msg-in"><b>' + esc(item.from) + '</b><span>' + esc(item.text) + '</span><span class="sp-msg-meta">' + esc(item.time || clock) + '</span></div>';
+        }
+        if (item.type === 'out') {
+          return sep + '<div class="sp-msg sp-msg-out"><span>' + esc(item.text) + '</span><span class="sp-msg-meta">' + esc(item.time || clock) + ' ✓✓</span></div>';
+        }
+        if (item.type === 'skip') {
+          return sep + '<div class="sp-msg-skipped">' + esc(item.text) + '</div>';
+        }
+        return sep + '<div class="sp-msg-missed">' + esc(item.text) + '</div>';
+      }).join('');
+
+      if (!threadHtml) {
+        threadHtml = '<div class="sp-date-pill">Hari ' + s.day + ' · ' + C.slotNames[s.slot - 1] + '</div>' +
+          '<div class="sp-msg-skipped">Belum ada pesan baru hari ini.</div>';
+      }
+
+      var footerHtml = '';
+      if (p.replySent) {
+        footerHtml =
+          '<div class="sp-chat-hint">Pesan perhatian terkirim ke ' + esc(sender) + '…</div>' +
+          '<div class="chat-actions">' +
+            '<button type="button" class="chat-btn-reply" disabled>BALAS</button>' +
+            '<button type="button" class="chat-btn-skip" disabled>NANTI SAJA</button>' +
+          '</div>';
+      } else if (canReplyChat) {
+        footerHtml =
+          '<div class="sp-chat-hint">Pilih tanggapan untuk pesan hari ini</div>' +
+          '<div class="chat-actions">' +
+            '<button type="button" class="chat-btn-reply" id="bChatReply">BALAS</button>' +
+            '<button type="button" class="chat-btn-skip" id="bChatSkip">NANTI SAJA</button>' +
+          '</div>';
+      } else {
+        footerHtml =
+          '<div class="sp-chat-hint">Hubungi ibu langsung (memakai 1 slot waktu)</div>' +
+          '<button type="button" class="sp-call-ibu-btn" id="bDialIbu"' + (canCallIbu ? '' : ' disabled') + '>📞 Telepon Ibu (1 slot)</button>';
+      }
+
+      inner =
+        '<div class="sp-chat-header">' +
+          '<div class="sp-avatar">' + avatar + '</div>' +
+          '<div class="sp-contact"><b>' + esc(sender) + '</b><small>' + (p.replySent ? 'Terkirim' : (canReplyChat ? 'Online · pesan baru' : 'Riwayat pesan')) + '</small></div>' +
+          (canReplyChat ? '<span class="sp-badge">1</span>' : '') +
+          (!p.replySent ? '<button type="button" class="sp-close-btn" id="bPhoneClose" aria-label="Tutup ponsel">✕</button>' : '') +
+        '</div>' +
+        '<div class="sp-chat-body" id="spChatBody">' + threadHtml + '</div>' +
+        '<div class="sp-chat-footer">' + footerHtml + '</div>';
+    } else if (p.mode === 'incoming') {
+      var name = callerName(p.call);
+      var portrait = S.art ? S.art.callerPortrait(p.call.from, tier) : esc(name.charAt(0));
+      var note = p.call.from === 'pakrt'
+        ? 'Kabar mendadak dari kampung.'
+        : 'Kalau diangkat, kegiatanmu saat ini terganggu.';
+      inner =
+        '<div class="sp-call-screen incoming">' +
+          '<div class="sp-call-top">' +
+            '<div class="sp-call-avatar ringing-pulse">' + portrait + '</div>' +
+            '<div class="sp-call-name">' + esc(name) + '</div>' +
+            '<div class="sp-call-status">Panggilan suara masuk…</div>' +
+            '<div class="sp-call-note">' + esc(note) + '</div>' +
+          '</div>' +
+          '<div class="swipe-wrap">' +
+            '<div class="swipe-hint">Geser ikon HP ke kanan (Angkat) atau kiri (Tolak)</div>' +
+            '<div class="swipe-track" id="swipeTrack">' +
+              '<button type="button" class="swipe-zone swipe-zone-decline" id="bCallDecline" aria-label="Tolak panggilan">✕</button>' +
+              '<div class="swipe-arrows" aria-hidden="true"><span>‹‹</span><span>››</span></div>' +
+              '<button type="button" class="swipe-thumb" id="swipeThumb" aria-label="Geser panggilan: panah kanan untuk angkat, panah kiri untuk tolak">📞</button>' +
+              '<button type="button" class="swipe-zone swipe-zone-answer" id="bCallAnswer" aria-label="Angkat panggilan">📞</button>' +
+            '</div>' +
+            '<div class="swipe-labels"><span class="lbl-no">Tolak</span><span class="lbl-ok">Angkat</span></div>' +
+          '</div>' +
+        '</div>';
+    } else if (p.mode === 'active') {
+      var aName = p.name || 'Ibu';
+      var aPortrait = S.art ? S.art.callerPortrait(p.from || 'ibu', tier) : esc(aName.charAt(0));
+      inner =
+        '<div class="sp-call-screen active">' +
+          '<div class="sp-call-top">' +
+            '<div class="sp-call-avatar active-pulse">' + aPortrait + '</div>' +
+            '<div class="sp-call-name">' + esc(aName) + '</div>' +
+            '<div class="sp-call-status">Sedang terhubung…</div>' +
+            '<div class="sp-call-timer" id="spCallTimer">00:00</div>' +
+          '</div>' +
+          '<div class="sp-call-controls">' +
+            '<div class="sp-call-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>' +
+            '<button type="button" class="sp-end-btn" id="bEndCall">Akhiri Telepon</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    return '<aside class="' + panelCls + '" id="phonePanel" aria-label="Layar Smartphone">' +
+      '<div class="sp-screen">' +
+        '<div class="sp-statusbar">' +
+          '<span>' + clock + '</span>' +
+          '<span class="sp-notch" aria-hidden="true"></span>' +
+          '<span class="sp-icons" aria-hidden="true">▲▲▲ 84%</span>' +
+        '</div>' +
+        inner +
+      '</div>' +
+      '<div class="sp-homebar" aria-hidden="true"></div>' +
+    '</aside>';
+  }
+
+  function renderSubtitleBar() {
+    if (!G.phone || G.phone.mode !== 'active') return '';
+    return '<div class="call-subtitle-bar" id="callSubtitleBar" role="status" aria-live="polite">' +
+      '<div class="call-subtitle-head"><span id="subSpeaker">Telepon</span></div>' +
+      '<div class="call-subtitle-text" id="subText">Menyambungkan…</div>' +
+      '<div class="call-subtitle-dots" id="subDots" aria-hidden="true"></div>' +
+    '</div>';
+  }
+
+  function bindSwipeCall(onDecision) {
+    var track = screen.querySelector('#swipeTrack');
+    var thumb = screen.querySelector('#swipeThumb');
+    var btnDecline = screen.querySelector('#bCallDecline');
+    var btnAnswer = screen.querySelector('#bCallAnswer');
+    var liveRegion = screen.querySelector('#swipeLive');
+    if (!track || !thumb) return;
+
+    var resolved = false;
+    var dragging = false;
+    var startX = 0;
+    var currentDx = 0;
+    var maxOffset = 74;
+
+    function announce(msg) {
+      if (!liveRegion) return;
+      liveRegion.textContent = msg;
+      setTimeout(function () { if (liveRegion) liveRegion.textContent = ''; }, 1000);
+    }
+
+    function decide(outcome) {
+      if (resolved) return;
+      resolved = true;
+      announce(outcome === 'angkat' ? 'Panggilan diangkat.' : 'Panggilan ditolak.');
+      onDecision(outcome);
+    }
+
+    function updateThumb(dx) {
+      var clamped = Math.max(-maxOffset, Math.min(maxOffset, dx));
+      currentDx = clamped;
+      thumb.style.transform = 'translate(calc(-50% + ' + clamped + 'px), -50%)';
+      thumb.classList.toggle('toward-answer', clamped > 22);
+      thumb.classList.toggle('toward-decline', clamped < -22);
+    }
+
+    function resetThumb() {
+      currentDx = 0;
+      thumb.classList.remove('dragging', 'toward-answer', 'toward-decline');
+      thumb.style.transform = 'translate(-50%, -50%)';
+    }
+
+    thumb.addEventListener('pointerdown', function (ev) {
+      if (resolved || ev.button !== 0) return;
+      dragging = true;
+      startX = ev.clientX;
+      maxOffset = Math.max(52, (track.clientWidth - thumb.offsetWidth) / 2 - 6);
+      thumb.classList.add('dragging');
+      try { thumb.setPointerCapture(ev.pointerId); } catch (e) { /* abaikan */ }
+    });
+
+    thumb.addEventListener('pointermove', function (ev) {
+      if (!dragging || resolved) return;
+      if (thumb.hasPointerCapture && !thumb.hasPointerCapture(ev.pointerId)) return;
+      updateThumb(ev.clientX - startX);
+    });
+
+    function finishDrag() {
+      if (!dragging || resolved) return;
+      dragging = false;
+      var threshold = maxOffset * 0.62;
+      if (currentDx >= threshold) decide('angkat');
+      else if (currentDx <= -threshold) decide('abaikan');
+      else resetThumb();
+    }
+
+    thumb.addEventListener('pointerup', finishDrag);
+    thumb.addEventListener('pointercancel', finishDrag);
+    thumb.addEventListener('lostpointercapture', finishDrag);
+
+    // Aksesibilitas keyboard: panah kanan = angkat, panah kiri = tolak
+    thumb.addEventListener('keydown', function (ev) {
+      if (resolved) return;
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); decide('angkat'); }
+      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); decide('abaikan'); }
+    });
+
+    // Klik langsung pada tombol zona kiri/kanan sebagai alternatif non-drag
+    if (btnDecline) btnDecline.addEventListener('click', function () { decide('abaikan'); });
+    if (btnAnswer) btnAnswer.addEventListener('click', function () { decide('angkat'); });
+  }
+
+  function startActiveCallPlayback(phoneState) {
+    var timerEl = screen.querySelector('#spCallTimer');
+    var speakerEl = screen.querySelector('#subSpeaker');
+    var textEl = screen.querySelector('#subText');
+    var dotsEl = screen.querySelector('#subDots');
+    var endBtn = screen.querySelector('#bEndCall');
+
+    var seconds = 0;
+    var lines = phoneState.subtitles && phoneState.subtitles.length
+      ? phoneState.subtitles
+      : [{ speaker: phoneState.name || 'Ibu', text: 'Sambungan telepon berlangsung.' }];
+    var idx = 0;
+    var ended = false;
+
+    function finishCall() {
+      if (ended) return;
+      ended = true;
+      clearPhoneTimers();
+      S.audio.callEnd();
+      var doneCb = phoneState.onComplete;
+      G.phone = null;
+      var panel = screen.querySelector('#phonePanel');
+      if (panel) panel.classList.add('phone-closing');
+      G.phoneCloseTimer = setTimeout(function () {
+        if (doneCb) doneCb();
+      }, 220);
+    }
+
+    function renderLine(i) {
+      if (ended || !textEl || !speakerEl) return;
+      var item = lines[i];
+      speakerEl.textContent = item.speaker || phoneState.name || 'Telepon';
+      textEl.textContent = item.text;
+      textEl.classList.toggle('is-hint', item.speaker === 'Petunjuk' || item.speaker === 'Narasi');
+      // Restart animasi fade-in lembut tiap pergantian baris
+      textEl.style.animation = 'none';
+      void textEl.offsetWidth;
+      textEl.style.animation = '';
+
+      if (dotsEl) {
+        dotsEl.innerHTML = lines.map(function (_, k) {
+          var cls = k < i ? 'done' : (k === i ? 'now' : '');
+          return '<i class="' + cls + '"></i>';
+        }).join('');
+      }
+    }
+
+    if (timerEl) timerEl.textContent = formatDuration(0);
+    G.callTimer = setInterval(function () {
+      seconds++;
+      if (timerEl) timerEl.textContent = formatDuration(seconds);
+    }, 1000);
+
+    function stepSubtitle() {
+      if (ended) return;
+      renderLine(idx);
+      var delay = idx === lines.length - 1 ? 2600 : 3100;
+      idx++;
+      if (idx < lines.length) {
+        G.subTimer = setTimeout(stepSubtitle, delay);
+      } else {
+        G.subTimer = setTimeout(finishCall, delay);
+      }
+    }
+    stepSubtitle();
+
+    if (endBtn) {
+      endBtn.addEventListener('click', function () {
+        S.audio.click();
+        finishCall();
+      });
+    }
+  }
+
+  // ---------- Bab 1: layar harian (Kamar + Smartphone Kontekstual) ----------
+  function showDay(opts) {
+    opts = opts || {};
     var s = G.s;
     if (s.chapter === 'bab2') return showBab2();
+    S.audio.startBgm();
     var day = D.days[s.day] || {};
     var t = L.tier(s);
     var k = s.kesehatanIbu / 100;
@@ -142,36 +498,51 @@
     var chatStatus = s.chatHandled && s.chatHandled[s.day];
     var canReplyChat = !!(day.notif && !chatStatus);
 
-    var notifs = '';
-    var notifCount = 0;
-    if (day.notif) {
-      notifCount++;
-      notifs += '<li class="notif"><b>' + esc(day.notif.from) + '</b><span>' + esc(day.notif.teks[t]) + '</span></li>';
-    }
-    if (chatStatus === 'balas') {
-      var replyPreview = (s.chatReplyText && s.chatReplyText[s.day]) || D.balasanChat[s.day] || 'Sebentar lagi ya, Bu.';
-      notifs += '<li class="notif notif-reply"><b>Raka</b><span>' + esc(replyPreview) + '</span></li>';
-    } else if (chatStatus === 'tunda') {
-      notifs += '<li class="notif notif-empty">Ditunda: "Nanti aja..."</li>';
-    }
-    G.missed.filter(function (m) { return m.day === s.day; }).forEach(function (m) {
-      notifCount++;
-      notifs += '<li class="notif notif-missed"><b>' + esc(m.from) + '</b><span>1 panggilan tak terjawab</span></li>';
-    });
-    if (s.lowonganBonus) {
-      notifCount++;
-      notifs += '<li class="notif notif-info"><b>Info</b><span>Ada bonus lowongan untuk kerja berikutnya.</span></li>';
+    // Panel HP TIDAK otomatis terbuka untuk chat — hanya muncul saat ada telepon atau dibuka dari navbar bawah.
+    // Jika ada pesan baru hari ini, catat ke riwayat, bunyikan notif singkat (bukan call-in.mp3), dan nyalakan kedip di navbar HP.
+    ensureDailyChatLog(s, day, t);
+    if (!opts.keepPhone) {
+      S.audio.stopRing();
+      G.phone = null;
+      if (canReplyChat && !G.notifPlayed[s.day]) {
+        G.notifPlayed[s.day] = true;
+        S.audio.notif();
+      }
     }
 
+    // Telepon masuk otomatis muncul tepat setelah pemain baru saja menyelesaikan pekerjaan (kerja/freelance)
+    if (opts.justWorked && callPending && !G.phone) {
+      var incomingCall = day.call;
+      showIncomingPhoneCall(incomingCall, function (outcome) {
+        var callRes = L.resolveCall(s, incomingCall, outcome === 'angkat');
+        if (outcome === 'angkat') {
+          showActivePhoneCall(incomingCall.from, callRes.subtitles, function () {
+            if (s.chapter === 'bab2') return showBab2();
+            toast('Telepon selesai · +3 Mood · ♥ makin dekat');
+            showDay();
+          });
+        } else {
+          G.missed.push({ day: s.day, from: callerName(incomingCall) });
+          pushMissedToHistory(s, callerName(incomingCall));
+          if (s.chapter === 'bab2') return showBab2();
+          toast('Panggilan diabaikan · -4 Mood · ♥ menjauh');
+          showDay();
+        }
+      });
+      return;
+    }
+
+    var phoneBusy = !!(G.phone && (G.phone.mode === 'incoming' || G.phone.mode === 'active'));
     var actions = Object.keys(C.actions).map(function (id) {
       var a = C.actions[id];
-      var ok = L.canDo(s, id).ok;
-      var hasAlert = id === 'telepon' && (callPending || canReplyChat);
-      var blink = id === 'telepon' && callPending ? ' blink' : '';
+      var isPhoneBtn = id === 'telepon';
+      var ok = !phoneBusy && (isPhoneBtn || L.canDo(s, id).ok);
+      var hasAlert = isPhoneBtn && (callPending || canReplyChat);
+      var blink = isPhoneBtn && (callPending || canReplyChat) ? ' blink' : '';
       var iconMarkup = a.iconSrc
         ? '<img class="act-svg" src="' + a.iconSrc + '" alt="">'
         : a.icon;
-      return '<button class="act' + (ok ? '' : ' disabled') + (hasAlert ? ' has-alert' : '') + blink + '" data-act="' + id + '" aria-label="' + esc(a.label) + '">' +
+      return '<button class="act' + (ok ? '' : ' disabled') + (hasAlert ? ' has-alert' : '') + blink + '" data-act="' + id + '" aria-label="' + esc(a.label) + '"' + (phoneBusy ? ' disabled' : '') + '>' +
         (hasAlert ? '<span class="act-dot" aria-hidden="true"></span>' : '') +
         '<span class="act-icon" aria-hidden="true">' + iconMarkup + '</span><span class="act-label">' + esc(a.label) + '</span>' +
         (a.slots > 1 ? '<span class="act-slot">2 slot</span>' : '') + '</button>';
@@ -179,6 +550,9 @@
 
     var slotDots = '';
     for (var i = 1; i <= C.slotsPerDay; i++) slotDots += '<i class="' + (i < s.slot ? 'used' : i === s.slot ? 'now' : '') + '"></i>';
+
+    var phoneHtml = renderSmartphone(s, day, t);
+    var workspaceCls = 'day-workspace' + (phoneHtml ? '' : ' phone-closed');
 
     set(
       '<section class="home">' +
@@ -202,7 +576,7 @@
           '</div>' +
         '</header>' +
 
-        '<div class="day-workspace">' +
+        '<div class="' + workspaceCls + '">' +
           '<div class="room-stage">' +
             '<div class="room-characters">' +
               '<button type="button" class="photo-card" id="bPhotoHint" style="filter:saturate(' + (0.25 + 0.75 * k).toFixed(2) + ') brightness(' + (0.78 + 0.22 * k).toFixed(2) + ')">' +
@@ -216,33 +590,18 @@
               '<div class="monitor-brand">Sinyal</div>' +
               '<div class="monitor-sub">Sebentar lagi, Bu.</div>' +
               '<div class="monitor-line" aria-hidden="true"></div>' +
+              (s.lowonganBonus ? '<div class="note" style="font-size:.75em;margin:2px 0">Bonus lowongan siap dipakai di Kerja</div>' : '') +
               (L.isLow(s) ? '<div class="warn">Raka lelah/malas · aksi kurang efektif</div>' : '') +
             '</div>' +
           '</div>' +
-
-          '<aside class="phone-panel" aria-label="Pesan HP">' +
-            '<div class="phone-head">' +
-              '<div class="phone-sender">' +
-                '<span class="phone-accent" aria-hidden="true"></span>' +
-                '<div><b>' + esc((day.notif && day.notif.from) || 'Pesan') + '</b><small>' + notifCount + ' notifikasi</small></div>' +
-              '</div>' +
-              '<span class="phone-badge">' + notifCount + '</span>' +
-            '</div>' +
-            '<ul class="notifs">' + (notifs || '<li class="notif notif-empty">Tidak ada notifikasi.</li>') + '</ul>' +
-            (canReplyChat
-              ? '<div class="chat-compose">' +
-                  '<input id="chatInput" class="chat-input" type="text" maxlength="90" placeholder="Ketik pesan..." aria-label="Ketik balasan">' +
-                  '<button type="button" class="chat-send" id="bChatSend" title="Kirim pesan">→</button>' +
-                '</div>' +
-                '<div class="chat-actions">' +
-                  '<button type="button" class="chat-btn-reply" id="bChatReply">BALAS</button>' +
-                  '<button type="button" class="chat-btn-skip" id="bChatSkip">NANTI AJA</button>' +
-                '</div>'
-              : '') +
-          '</aside>' +
+          phoneHtml +
         '</div>' +
 
-        '<nav class="actions-dock" aria-label="Aksi harian">' + actions + '</nav>' +
+        '<div class="bottom-stack">' +
+          renderSubtitleBar() +
+          '<nav class="actions-dock" aria-label="Aksi harian">' + actions + '</nav>' +
+        '</div>' +
+        '<div id="swipeLive" class="visually-hidden" aria-live="polite"></div>' +
       '</section>'
     );
 
@@ -255,35 +614,88 @@
       S.audio.click();
       toast(photoClueText(t));
     });
-    function sendReply() {
-      var inp = screen.querySelector('#chatInput');
-      var custom = inp ? inp.value : '';
-      var r = L.replyChat(s, true, custom);
-      if (!r.ok) return;
-      s.chatReplyText = s.chatReplyText || {};
-      s.chatReplyText[s.day] = r.balasan;
-      S.audio.chatSend();
-      toast('Pesan terkirim · ♥ makin dekat');
-      showDay();
-    }
-    on('#bChatReply', sendReply);
-    on('#bChatSend', sendReply);
-    var chatInp = screen.querySelector('#chatInput');
-    if (chatInp) {
-      chatInp.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') { ev.preventDefault(); sendReply(); }
-        else S.audio.typeKey();
-      });
-    }
-    on('#bChatSkip', function () {
-      var r = L.replyChat(s, false);
-      if (!r.ok) return;
-      S.audio.chatSkip();
-      toast('Pesan ditunda ("Nanti aja")');
-      showDay();
-    });
 
-    if (L.offerPulangCepat(s)) showPulangOffer();
+    // Bind interaksi Smartphone sesuai mode aktif
+    if (G.phone && G.phone.mode === 'chat') {
+      var chatBody = screen.querySelector('#spChatBody');
+      if (chatBody) chatBody.scrollTop = chatBody.scrollHeight;
+
+      on('#bPhoneClose', function () {
+        S.audio.click();
+        var panel = screen.querySelector('#phonePanel');
+        if (panel) panel.classList.add('phone-closing');
+        G.phoneCloseTimer = setTimeout(function () {
+          G.phone = null;
+          showDay({ keepPhone: true });
+        }, 200);
+      });
+
+      on('#bChatReply', function () {
+        var r = L.replyChat(s, true);
+        if (!r.ok) return;
+        s.chatReplyText = s.chatReplyText || {};
+        s.chatReplyText[s.day] = r.balasan;
+        s.chatHistory = s.chatHistory || [];
+        s.chatHistory.push({ day: s.day, type: 'out', text: r.balasan, time: slotClock(s.slot) });
+        S.audio.chatSend();
+        G.phone = { mode: 'chat', day: s.day, replySent: true, replyText: r.balasan };
+        toast('Pesan terkirim · +2 Mood · ♥ makin dekat');
+        showDay({ keepPhone: true });
+        G.phoneCloseTimer = setTimeout(function () {
+          var panel = screen.querySelector('#phonePanel');
+          if (panel) panel.classList.add('phone-closing');
+          G.phoneCloseTimer = setTimeout(function () {
+            G.phone = null;
+            showDay({ keepPhone: true });
+          }, 220);
+        }, 1450);
+      });
+
+      on('#bChatSkip', function () {
+        var r = L.replyChat(s, false);
+        if (!r.ok) return;
+        s.chatHistory = s.chatHistory || [];
+        s.chatHistory.push({ day: s.day, type: 'skip', text: 'Ditunda ("Nanti aja...")' });
+        S.audio.chatSkip();
+        toast('Pesan ditunda · -2 Mood · ♥ menjauh');
+        var panel = screen.querySelector('#phonePanel');
+        if (panel) panel.classList.add('phone-closing');
+        G.phoneCloseTimer = setTimeout(function () {
+          G.phone = null;
+          showDay({ keepPhone: true });
+        }, 200);
+      });
+
+      on('#bDialIbu', function () {
+        var chk = L.canDo(s, 'telepon');
+        if (!chk.ok) { S.audio.bad(); return toast(chk.alasan); }
+        S.audio.action('telepon');
+        var subsIbu = L.callSubtitles(s, 'ibu');
+        showActivePhoneCall('ibu', subsIbu, function () {
+          finishAction('telepon', {});
+        });
+      });
+    } else if (G.phone && G.phone.mode === 'incoming') {
+      bindSwipeCall(function (outcome) {
+        var cb = G.phone && G.phone.onDecision;
+        if (outcome === 'abaikan') {
+          S.audio.callIgnore();
+          var panel = screen.querySelector('#phonePanel');
+          if (panel) panel.classList.add('phone-closing');
+          G.phoneCloseTimer = setTimeout(function () {
+            G.phone = null;
+            if (cb) cb('abaikan');
+          }, 220);
+        } else {
+          S.audio.callAnswer();
+          if (cb) cb('angkat');
+        }
+      });
+    } else if (G.phone && G.phone.mode === 'active') {
+      startActiveCallPlayback(G.phone);
+    }
+
+    if (!phoneBusy && L.offerPulangCepat(s)) showPulangOffer();
   }
 
   function showPulangOffer() {
@@ -300,52 +712,102 @@
     );
   }
 
-  function callerName(call) { return call.from === 'pakrt' ? 'Pak RT' : 'Ibu'; }
+  function showIncomingPhoneCall(call, cb) {
+    G.phone = {
+      mode: 'incoming',
+      call: call,
+      onDecision: cb
+    };
+    S.audio.ring(call.from === 'pakrt');
+    showDay({ keepPhone: true });
+  }
+
+  function showActivePhoneCall(from, subtitles, onComplete) {
+    var name = from === 'pakrt' ? 'Pak RT' : 'Ibu';
+    S.audio.callAnswer();
+    G.phone = {
+      mode: 'active',
+      from: from || 'ibu',
+      name: name,
+      subtitles: subtitles,
+      onComplete: onComplete
+    };
+    showDay({ keepPhone: true });
+  }
 
   function doAction(id) {
     var s = G.s;
+
+    // Klik tombol Ponsel di navbar bawah SELALU membuka/menutup panel HP Messenger terlebih dulu
+    // (tidak langsung menelepon Ibu secara tiba-tiba)
+    if (id === 'telepon') {
+      S.audio.click();
+      if (G.phone && G.phone.mode === 'chat') {
+        var panel = screen.querySelector('#phonePanel');
+        if (panel) panel.classList.add('phone-closing');
+        G.phoneCloseTimer = setTimeout(function () {
+          G.phone = null;
+          showDay({ keepPhone: true });
+        }, 200);
+      } else if (!G.phone) {
+        G.phone = { mode: 'chat', day: s.day, replySent: false, replyText: '' };
+        showDay({ keepPhone: true });
+      }
+      return;
+    }
+
     var chk = L.canDo(s, id);
     if (!chk.ok) { S.audio.bad(); return toast(chk.alasan); }
     S.audio.action(id);
     var call = L.callDuring(s, id);
+
     if (id === 'kerja') {
+      G.phone = null;
       updateBackdrop('minigame');
       S.minigame.run({
         el: screen,
-        call: call,
-        callerName: call ? callerName(call) : null,
-        callerFrom: call ? call.from : null,
+        call: null, // telepon masuk tampil di frame smartphone tepat setelah pekerjaan selesai
+        callerName: null,
+        callerFrom: null,
         tier: L.tier(s),
         mode: params.get('mg'),
         seed: (s.day - 1) + (s.slot - 1),
-        onDone: function (bonus, outcome) { finishAction(id, { minigameBonus: bonus, call: outcome }); }
+        onDone: function (bonus) {
+          if (call) {
+            showIncomingPhoneCall(call, function (outcome) {
+              if (outcome === 'angkat') {
+                var subs = L.callSubtitles(s, call.from);
+                showActivePhoneCall(call.from, subs, function () {
+                  finishAction(id, { minigameBonus: bonus, call: 'angkat' });
+                });
+              } else {
+                finishAction(id, { minigameBonus: bonus, call: 'abaikan' });
+              }
+            });
+          } else {
+            finishAction(id, { minigameBonus: bonus, call: null });
+          }
+        }
       });
       return;
     }
-    if (call && !(id === 'telepon' && call.from === 'ibu')) {
-      showCallPopup(call, function (outcome) { finishAction(id, { call: outcome }); });
+
+    if (call) {
+      showIncomingPhoneCall(call, function (outcome) {
+        if (outcome === 'angkat') {
+          var subsCall = L.callSubtitles(s, call.from);
+          showActivePhoneCall(call.from, subsCall, function () {
+            finishAction(id, { call: 'angkat' });
+          });
+        } else {
+          finishAction(id, { call: 'abaikan' });
+        }
+      });
       return;
     }
-    finishAction(id, {});
-  }
 
-  function showCallPopup(call, cb) {
-    S.audio.ring(call.from === 'pakrt');
-    var name = callerName(call);
-    var tier = G.s ? L.tier(G.s) : 'sehat';
-    var portrait = S.art ? S.art.callerPortrait(call.from, tier) : esc(name.charAt(0));
-    overlay(
-      '<div class="incoming">' +
-        '<div class="avatar pulse" aria-hidden="true">' + portrait + '</div>' +
-        '<h2>' + esc(name) + ' memanggil…</h2>' +
-        '<p class="muted">' + (call.from === 'ibu' ? 'Kalau diangkat, kegiatanmu terganggu.' : 'Kabar mendadak dari kampung.') + '</p>' +
-        '<div class="row"><button class="btn btn-ok" id="cAngkat">Angkat</button><button class="btn btn-no" id="cAbaikan">Abaikan</button></div>' +
-      '</div>',
-      function (o) {
-        o.querySelector('#cAngkat').onclick = function () { S.audio.callAnswer(); closeOverlay(); cb('angkat'); };
-        o.querySelector('#cAbaikan').onclick = function () { S.audio.callIgnore(); closeOverlay(); cb('abaikan'); };
-      }
-    );
+    G.phone = null;
+    finishAction(id, {});
   }
 
   function deltaChips(d) {
@@ -359,6 +821,7 @@
 
   function finishAction(id, ctx) {
     var s = G.s;
+    G.phone = null;
     var res = L.applyAction(s, id, ctx);
     var a = C.actions[id];
     var body = '';
@@ -369,6 +832,7 @@
           (res.call.petunjuk ? '<p class="hint">' + esc(res.call.petunjuk) + '</p>' : '') + '</div>';
       } else {
         G.missed.push({ day: s.day, from: name });
+        pushMissedToHistory(s, name);
         body += '<div class="dialog dialog-missed"><b>' + esc(name) + '</b><p>' + esc(res.call.teks) + '</p></div>';
       }
     }
@@ -394,12 +858,13 @@
       var adv = L.advance(s, id);
       if (adv.dayEnded) showNight(adv);
       else if (adv.chapterEnded) showBab2();
-      else showDay();
+      else showDay({ justWorked: id === 'kerja' || id === 'freelance' });
     });
   }
 
   function showNight(adv) {
     var s = G.s;
+    G.phone = null;
     var missedToday = G.missed.filter(function (m) { return m.day === adv.hari; }).length;
     var noContact = adv.deltas.ikatan < 0;
     set(
@@ -419,6 +884,9 @@
   // ---------- Bab 2: Kabar ----------
   function showBab2() {
     var s = G.s;
+    G.phone = null;
+    S.audio.stopRing();
+    S.audio.startBgm();
     closeOverlay();
     var tickets = C.tiket.map(function (t) {
       var dis = t.harga > s.uang;
@@ -471,6 +939,7 @@
   // ---------- Bab 3: Perjalanan ----------
   function showBab3(hasil) {
     var s = G.s;
+    S.audio.startBgm();
     var nodes = ['Kota'].concat(D.perjalanan.map(function (n) { return n.tempat; })).concat(['RS kota']);
     var pos = s.travelStep;
     var map = nodes.map(function (n, i) {
@@ -515,14 +984,17 @@
 
   function showKepergian() {
     var s = G.s;
+    var level = L.computeEnding(s);
+    var lines = (D.kepergianPerEnding && D.kepergianPerEnding[level]) || D.kepergian;
+    var isWarm = level === 3;
     set(
-      '<section class="story dark">' +
-        D.kepergian.map(function (l, i) { return '<p class="fade-in" style="animation-delay:' + (i * 1.2) + 's">' + esc(l) + '</p>'; }).join('') +
-        '<canvas id="hb" width="420" height="60" class="hb-big"></canvas>' +
-        '<button class="btn btn-ghost fade-in" style="animation-delay:2.6s" id="bNext">…</button>' +
+      '<section class="story ' + (isWarm ? 'ending-dawn' : 'dark') + '" style="align-items:center;text-align:center">' +
+        lines.map(function (l, i) { return '<p class="fade-in" style="animation-delay:' + (i * 1.15) + 's">' + esc(l) + '</p>'; }).join('') +
+        (isWarm ? '' : '<canvas id="hb" width="420" height="60" class="hb-big"></canvas>') +
+        '<button class="btn ' + (isWarm ? 'btn-primary' : 'btn-ghost') + ' fade-in" style="animation-delay:' + (lines.length * 1.15) + 's;align-self:center" id="bNext">' + (isWarm ? 'Lanjut' : '…') + '</button>' +
       '</section>'
     );
-    startHeartbeat(screen.querySelector('#hb'), L.kondisiPerjalanan(s), true);
+    if (!isWarm) startHeartbeat(screen.querySelector('#hb'), L.kondisiPerjalanan(s), true);
     on('#bNext', function () { S.audio.click(); showEnding(L.finish(s)); });
   }
 
@@ -579,6 +1051,13 @@
     unlock(n);
     var extra = (n >= 2 && s.bawaan.indexOf('oleh') >= 0) ? '<p>' + esc(D.tambahanOleh) + '</p>' : '';
     var art = S.art ? S.art.sceneIllustration('ending' + n, s) : '';
+    var chatHandled = s.chatHandled || {};
+    var chatReplied = Object.keys(chatHandled).filter(function (d) { return chatHandled[d] === 'balas'; }).length;
+    var chatSkipped = Object.keys(chatHandled).filter(function (d) { return chatHandled[d] === 'tunda'; }).length;
+    var recapText = 'Chat dibalas: ' + chatReplied + ' · Ditunda: ' + chatSkipped +
+      ' · Telepon diangkat: ' + s.panggilanTerjawab + ' · Tak terjawab: ' + s.panggilanTakTerjawab +
+      (s.pulangCepat ? ' · Pulang cepat hari ke-' + s.hariPulang : ' · Pulang darurat hari ke-7');
+
     set(
       '<section class="ending ending-' + e.warna + '">' +
         '<div class="ending-art">' + art + '</div>' +
@@ -586,8 +1065,7 @@
           '<div class="chapter-tag">Ending ' + n + ' / 3</div>' +
           '<h1>' + esc(e.judul) + '</h1>' +
           e.teks.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + extra +
-          '<div class="recap">Telepon diangkat: ' + s.panggilanTerjawab + ' · Tak terjawab: ' + s.panggilanTakTerjawab +
-            (s.pulangCepat ? ' · Pulang di hari ke-' + s.hariPulang : '') + '</div>' +
+          '<div class="recap">' + esc(recapText) + '</div>' +
           '<div class="row"><button class="btn btn-primary" id="bAgain">Ulangi</button><button class="btn btn-ghost" id="bOther">Lihat ending lain</button></div>' +
         '</div>' +
       '</section>'
@@ -629,7 +1107,7 @@
   function demoState(over) {
     var s = L.newState();
     for (var k in over) s[k] = over[k];
-    G.s = s; G.missed = [];
+    G.s = s; G.missed = []; G.phone = null; G.notifPlayed = {};
     return s;
   }
   var scenes = {
@@ -642,8 +1120,21 @@
     },
     call: function () {
       demoState({ day: 1, slot: 2 });
-      showDay();
-      showCallPopup(D.days[1].call, function (o) { finishAction('istirahat', { call: o }); });
+      showIncomingPhoneCall(D.days[1].call, function (outcome) {
+        if (outcome === 'angkat') {
+          showActivePhoneCall('ibu', L.callSubtitles(G.s, 'ibu'), function () {
+            finishAction('istirahat', { call: 'angkat' });
+          });
+        } else {
+          finishAction('istirahat', { call: 'abaikan' });
+        }
+      });
+    },
+    activecall: function () {
+      demoState({ day: 3, slot: 2, kesehatanIbu: 45 });
+      showActivePhoneCall('ibu', L.callSubtitles(G.s, 'ibu'), function () {
+        finishAction('telepon', {});
+      });
     },
     minigame: function () {
       demoState({ day: 1, slot: 2 });
